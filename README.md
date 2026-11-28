@@ -1,263 +1,60 @@
 # DevTracker
 
-A minimal, high-end, portfolio-grade, multi-tenant bug/ticket tracker built with Node.js, Express, TypeScript, MongoDB, React, and Vite.
+An issue tracker organized around workspaces, projects, and tickets. A React and Vite client uses a TypeScript Express API backed by MongoDB. Shared Zod schemas keep request validation and types in the same npm workspace.
 
+- **Tickets** track status, assignment, and comments.
+- **Workspaces** group projects and users with role-based permissions and invitations.
+- **Notifications** surface activity in the client.
 
-## Setup Instructions
+## Local setup
 
-### Prerequisites
-- **Node.js** 20+ LTS
-- **MongoDB** 5.0+ (or MongoDB Atlas cloud)
-- **npm** 10+
-
-### 1. Clone & Install
+Use Node.js 22, npm, and a MongoDB instance you control. From the repository root, install from the workspace lockfile:
 
 ```bash
-# Install backend dependencies
-cd server
-npm install
-
-# Install frontend dependencies
-cd ../client
-npm install
-
-# Install shared dependencies
-cd ../shared
-npm install
+npm ci
+cp server/.env.example server/.env
+cp client/.env.example client/.env.local
 ```
 
-### 2. Configure Environment
-
-**Server** (`.env`):
-```bash
-cd server
-cp .env.example .env
-
-# Edit .env with your MongoDB URI and secrets
-PORT=5000
-NODE_ENV=development
-MONGODB_URI=mongodb+srv://user:password@cluster.mongodb.net/devtracker-x
-JWT_ACCESS_SECRET=your_super_secret_access_key_min_32_chars
-JWT_REFRESH_SECRET=your_super_secret_refresh_key_min_32_chars
-JWT_ACCESS_EXPIRY=15m
-JWT_REFRESH_EXPIRY=7d
-SALT_ROUNDS=10
-CORS_ORIGIN=http://localhost:5173,http://localhost:3000
-```
-
-**Client** (`.env.local`):
-```
-VITE_API_URL=http://localhost:5000/api
-```
-
-### 3. Build Shared Package
+On PowerShell, use `Copy-Item` in place of `cp`. Set the database URI and distinct JWT secrets in `server/.env`. The client defaults to the local API. Email delivery depends on separate mail configuration.
 
 ```bash
-cd shared
+npm run build --workspace shared
+npm run dev
+```
+
+Open the frontend at `http://localhost:5173`. With MongoDB running, the API starts on `http://localhost:5000`. Its health endpoint is `/api/health` and the OpenAPI interface is `/api/docs`.
+
+## Build and type-check
+
+```bash
 npm run build
+npm run build --workspace server
+npm run build --workspace client
 ```
 
-### 4. Start Backend
+The root build checks the shared and server TypeScript projects. The server workspace build also resolves aliases in its emitted JavaScript. The client workspace build type-checks and creates a Vite bundle. These checks require no database or mail service.
 
-```bash
-cd server
-npm run dev
-```
+## Verification
 
-Backend will run on `http://localhost:5000`  
-Swagger docs: `http://localhost:5000/api/docs`
+Verified on Windows with Node.js 23.11.0 and npm 10.9.2. All commands ran from the workspace root.
 
-### 5. Start Frontend
+| Check | Observed result |
+|---|---|
+| `npm ci` | Installed 490 packages from the root lockfile |
+| `npm run build` | Shared and server TypeScript build passed |
+| `npm run build --workspace server` | Server build and runtime alias rewrite passed |
+| `npm run build --workspace client` | Type checking and the Vite production build passed, producing `client/dist` |
+| Compiled Express app initialization | The app factory initialized without opening a database connection |
 
-```bash
-cd client
-npm run dev
-```
+The install emitted dependency deprecation notices, and the client build reported stale browser data. Database-backed routes, browser workflows, and email delivery were outside this check.
 
-Frontend will run on `http://localhost:5173`
+## Repository layout
 
-### 6. Seed Database (Optional)
+| Workspace | Responsibilities |
+|---|---|
+| [client/](client/) | React pages, ticket workflows, API client |
+| [server/](server/) | Express routes, authentication, services, and MongoDB models |
+| [shared/](shared/) | Shared validation schemas and types |
 
-```bash
-cd server
-npm run seed
-```
-
-Creates 3 demo users, 1 organization, 1 project, and 10 demo tickets with comments.
-
-#### Demo User Credentials
-```
-alice@example.com / password123
-bob@example.com / password123
-carol@example.com / password123
-```
-
----
-
-## API Documentation
-
-Once the backend is running, visit: **http://localhost:5000/api/docs**
-
-All endpoints are documented with Swagger/OpenAPI.
-
-### Key Endpoints
-
-```
-POST   /api/auth/register           # Register user
-POST   /api/auth/login              # Login
-POST   /api/auth/refresh            # Refresh access token
-GET    /api/auth/me                 # Get current user
-POST   /api/auth/logout             # Logout
-
-POST   /api/orgs                    # Create organization
-GET    /api/orgs                    # List user's organizations
-GET    /api/orgs/:orgId             # Get org details
-GET    /api/orgs/:orgId/members     # List org members
-POST   /api/orgs/:orgId/members     # Add member
-
-POST   /api/orgs/:orgId/projects           # Create project
-GET    /api/orgs/:orgId/projects           # List projects
-POST   /api/orgs/:orgId/projects/:projectId/tickets        # Create ticket
-GET    /api/orgs/:orgId/projects/:projectId/tickets?...    # List tickets (with filters)
-
-GET    /api/tickets/:ticketId              # Get ticket
-PATCH  /api/tickets/:ticketId              # Update ticket
-POST   /api/tickets/:ticketId/status       # Update status
-POST   /api/tickets/:ticketId/assign       # Assign ticket
-DELETE /api/tickets/:ticketId              # Delete ticket (soft)
-
-POST   /api/tickets/:ticketId/comments     # Create comment
-GET    /api/tickets/:ticketId/comments     # List comments
-PATCH  /api/comments/:commentId            # Update comment
-DELETE /api/comments/:commentId            # Delete comment
-
-GET    /api/notifications                  # List notifications
-PATCH  /api/notifications/:id/read         # Mark as read
-POST   /api/notifications/read-all         # Mark all as read
-```
-
----
-
-## Architecture Decisions
-
-### Layered Backend Architecture
-- **Routes** → **Controllers** → **Services** → **Repositories** → **Models**
-- Clean separation of concerns
-- Easy to test and maintain
-- Standardized request/response handling
-
-### Multi-Tenant Security
-- Every query scoped by `orgId`
-- OrgMembership & ProjectMembership models enforce authorization
-- Projects are scoped to organizations
-- Tickets are scoped to projects
-- Comments are scoped to tickets
-
-### RBAC Permission Map
-Centralized permission system in `server/src/utils/rbac.ts`:
-```typescript
-permissionMap = {
-  owner: {...full permissions},
-  admin: {...write permissions},
-  developer: {...basic write},
-  tester: {...read/status},
-  viewer: {...read-only}
-}
-```
-
----
-
-## Git Workflow
-
-```bash
-# Check root .gitignore
-cat .gitignore
-
-# Track changes
-git add .
-git commit -m "Initial commit: DevTracker X full stack"
-git push
-
-# Each part can be developed independently
-cd server && git status
-cd client && git status
-```
-
----
-
-## Production Deployment
-
-### Backend (Docker)
-```dockerfile
-FROM node:20
-WORKDIR /app
-COPY server . 
-RUN npm ci --omit=dev && npm run build
-CMD ["npm", "start"]
-```
-
-### Frontend (Vercel/Netlify)
-```bash
-npm run build  # Produces dist/
-# Deploy dist/ folder
-```
-
-### Environment Variables (Production)
-- Use `.env.production`
-- Set `NODE_ENV=production`
-- Use secured MongoDB Atlas connection
-- Use strong JWT secrets
-- Set `CORS_ORIGIN` to your domain only
-
----
-
-## Testing
-
-### Unit Tests (Jest)
-```bash
-cd server
-npm test
-
-cd client
-npm test
-```
-
-### API Testing (Supertest)
-```bash
-npm run test:api
-```
-
----
-
-
-## Troubleshooting
-
-### MongoDB Connection Issues
-- Check `MONGODB_URI` is correct
-- Ensure IP is whitelisted in MongoDB Atlas
-- Test connection: `mongosh "your-connection-string"`
-
-### JWT Token Errors
-- Ensure `JWT_ACCESS_SECRET` and `JWT_REFRESH_SECRET` are set
-- Check token doesn't have expired
-- Clear localStorage and re-login
-
-### CORS Errors
-- Check `CORS_ORIGIN` includes your frontend URL
-- Frontend must send credentials in requests
-
-### Build Errors
-- Clear `node_modules` & `dist`
-- Run `npm install` again
-- Check Node version is 20+
-
----.
-
-
-
-
-
-
-
-
-
+See the [deployment reference](DEPLOYMENT_QUICK_REFERENCE.md) for build commands and service configuration.
